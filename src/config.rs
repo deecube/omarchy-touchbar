@@ -46,7 +46,11 @@ impl Default for RotationOverride {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+pub const MIN_SCREENSAVER_FPS: u32 = 10;
+pub const DEFAULT_SCREENSAVER_FPS: u32 = 15;
+pub const MAX_SAFE_SCREENSAVER_FPS: u32 = 20;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Config {
     /// Optional explicit user; if omitted, auto-detects the active seat0 session user.
@@ -81,7 +85,7 @@ impl Default for Config {
             screensaver_brightness: 1,
             color_mode: ColorMode::Theme,
             hold_between_effects_sec: 2.5,
-            screensaver_fps: 30,
+            screensaver_fps: DEFAULT_SCREENSAVER_FPS,
             show_escape: None,
             fn_layer_default: false,
             swallow_wake_tap: true,
@@ -227,6 +231,11 @@ impl Config {
         self.show_escape.unwrap_or(logical_width >= 2100)
     }
 
+    pub fn effective_screensaver_fps(&self) -> u32 {
+        self.screensaver_fps
+            .clamp(MIN_SCREENSAVER_FPS, MAX_SAFE_SCREENSAVER_FPS)
+    }
+
     pub fn resolved_user(&self) -> Option<ResolvedUser> {
         ResolvedUser::detect(self.user.as_deref())
     }
@@ -308,5 +317,21 @@ mod tests {
         assert_eq!(cfg.off_timeout_sec, 300);
         assert_eq!(cfg.active_brightness, 2);
         assert_eq!(cfg.screensaver_brightness, 1);
+        assert_eq!(cfg.screensaver_fps, DEFAULT_SCREENSAVER_FPS);
+    }
+
+    #[test]
+    fn clamps_unsafe_screensaver_fps() {
+        let high = Config {
+            screensaver_fps: 60,
+            ..Default::default()
+        };
+        assert_eq!(high.effective_screensaver_fps(), MAX_SAFE_SCREENSAVER_FPS);
+
+        let low = Config {
+            screensaver_fps: 1,
+            ..Default::default()
+        };
+        assert_eq!(low.effective_screensaver_fps(), MIN_SCREENSAVER_FPS);
     }
 }

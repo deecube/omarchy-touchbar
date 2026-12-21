@@ -61,9 +61,23 @@ impl ScreensaverEngine {
         self.stdout.as_ref().map(|s| s.as_raw_fd())
     }
 
+    pub fn next_wake_in(&self, now: Instant) -> Option<Duration> {
+        self.hold_until.map(|until| until.saturating_duration_since(now))
+    }
+
     pub fn start(&mut self, cfg: &Config, user: Option<&ResolvedUser>) -> Result<()> {
         self.stop();
-        self.spawn_next_effect(cfg, user)
+        self.spawn_next_effect(cfg, user, None)
+    }
+
+    pub fn start_with_fps(
+        &mut self,
+        cfg: &Config,
+        user: Option<&ResolvedUser>,
+        fps_override: u32,
+    ) -> Result<()> {
+        self.stop();
+        self.spawn_next_effect(cfg, user, Some(fps_override))
     }
 
     pub fn stop(&mut self) {
@@ -76,7 +90,12 @@ impl ScreensaverEngine {
         self.dirty = false;
     }
 
-    fn spawn_next_effect(&mut self, cfg: &Config, user: Option<&ResolvedUser>) -> Result<()> {
+    fn spawn_next_effect(
+        &mut self,
+        cfg: &Config,
+        user: Option<&ResolvedUser>,
+        fps_override: Option<u32>,
+    ) -> Result<()> {
         let effects = if cfg.effects.is_empty() {
             vec!["beams".to_string()]
         } else {
@@ -91,7 +110,7 @@ impl ScreensaverEngine {
         self.shift_step = self.shift_step.wrapping_add(1);
 
         let input_path = cfg.screensaver_text_file(user);
-        let fps = cfg.screensaver_fps.clamp(10, 60);
+        let fps = fps_override.unwrap_or_else(|| cfg.effective_screensaver_fps());
 
         self.parser = vt100::Parser::new(ROWS + 1, self.cols, 0);
 
@@ -146,18 +165,21 @@ impl ScreensaverEngine {
         Ok(())
     }
 
-    /// Drain available ANSI output from `ttfx` and advance between effect loops.
-    /// Returns `true` if a new frame should be rendered to the DRM surface.
-    pub fn poll_step(&mut self, cfg: &Config, user: Option<&ResolvedUser>) -> bool {
+    /// Drain all currently buffered ANSI output from `ttfx` (without starving input polling)
+    /// and advance between effect loops. Returns `true` if terminal state changed.
+    pub fn poll_step(&mut self, cfg: &Config, user: Option<&ResolvedUser>, fps_override: Option<u32>) -> bool {
+        const MAX_BYTES_PER_POLL: usize = 256 * 1024;
         let mut eof = false;
+        let mut total_read = 0usize;
         if let Some(stdout) = &mut self.stdout {
-            loop {
+            while total_read < MAX_BYTES_PER_POLL {
                 match stdout.read(&mut self.read_buf) {
                     Ok(0) => {
                         eof = true;
                         break;
                     }
                     Ok(n) => {
+                        total_read += n;
                         // Emulate PTY ONLCR (\n -> \r\n) since ttfx writes bare LF over pipes
                         let mut expanded = Vec::with_capacity(n + n / 16);
                         for &b in &self.read_buf[..n] {
@@ -168,9 +190,6 @@ impl ScreensaverEngine {
                         }
                         self.parser.process(&expanded);
                         self.dirty = true;
-                        if n < self.read_buf.len() {
-                            break;
-                        }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                     Err(_) => {
@@ -193,7 +212,7 @@ impl ScreensaverEngine {
         if let Some(until) = self.hold_until {
             if Instant::now() >= until {
                 self.hold_until = None;
-                if let Err(err) = self.spawn_next_effect(cfg, user) {
+                if let Err(err) = self.spawn_next_effect(cfg, user, fps_override) {
                     eprintln!("omarchy-touchbar: failed to spawn next ttfx effect: {err}");
                 }
             }
