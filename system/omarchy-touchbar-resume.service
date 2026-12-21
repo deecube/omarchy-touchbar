@@ -1,0 +1,10 @@
+[Unit]
+Description=Recover Apple T2 Touch Bar DRM & Daemon After Suspend/Resume
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/omarchy-touchbar/touchbar-resume.sh
+
+[Install]
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

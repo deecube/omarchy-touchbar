@@ -1,0 +1,13 @@
+# Isolate Apple T2 Touch Bar (05ac:8302) from seat0 / Hyprland / libinput
+# Ordered at 72- to run strictly between 71-seat.rules and 73-seat-late.rules.
+
+# Switch USB 05ac:8302 from firmware HID mode (config 1) to DRM + multitouch mode (config 2)
+ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="05ac", ATTR{idProduct}=="8302", ENV{ID_SEAT}="seat_touchbar", TAG-="seat", TAG-="master-of-seat"
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="05ac", ATTR{idProduct}=="8302", ATTR{bConfigurationValue}=="1", ATTR{bConfigurationValue}="2"
+
+# Keep appletbdrm DRM card off seat0 so Hyprland/SDDM never claim it as a desktop monitor
+ACTION=="add|change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="8302", ENV{ID_SEAT}="seat_touchbar", TAG-="seat", TAG-="master-of-seat", TAG-="uaccess", SYMLINK+="dri/touchbar", TAG+="systemd", ENV{SYSTEMD_WANTS}+="omarchy-touchbar.service"
+ACTION=="add|change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="appletbdrm", ENV{ID_SEAT}="seat_touchbar", TAG-="seat", TAG-="master-of-seat", TAG-="uaccess", SYMLINK+="dri/touchbar", TAG+="systemd", ENV{SYSTEMD_WANTS}+="omarchy-touchbar.service"
+
+# Keep Touch Bar multitouch digitizer out of libinput / Hyprland pointer stream
+ACTION=="add|change", SUBSYSTEM=="input", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="8302", ENV{ID_SEAT}="seat_touchbar", ENV{LIBINPUT_IGNORE_DEVICE}="1", TAG-="seat", TAG-="uaccess"
